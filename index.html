@@ -96,6 +96,13 @@ footer{padding:30px 0;color:var(--ink-soft);font-size:13px;text-align:center;bor
 .field input:focus{outline:1px solid var(--accent)}
 .close-x{position:absolute;top:14px;right:18px;background:none;border:none;color:var(--ink-soft);font-size:22px;cursor:pointer}
 .sheet{position:relative}
+.loc-btn{width:100%;background:var(--card);border:1px solid var(--accent);color:var(--accent);padding:12px;border-radius:10px;font-weight:700;font-size:14px;margin-bottom:12px;cursor:pointer;font-family:inherit}
+.sugg{position:relative}
+.sugg-list{display:none;position:absolute;left:0;right:0;top:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;z-index:5;max-height:190px;overflow-y:auto}
+.sugg-list.show{display:block}
+.sugg-list div{padding:10px 12px;font-size:13px;border-bottom:1px solid var(--line);cursor:pointer}
+.sugg-list div:last-child{border-bottom:none}
+.hint{font-size:11px;color:var(--ink-soft);margin-top:4px;min-height:14px}
 .confirm-btn{width:100%;background:var(--accent);color:#161010;border:none;padding:14px;border-radius:12px;font-weight:700;font-size:15px;margin-top:6px;cursor:pointer}
 @media(min-width:720px){
   .grid.products{grid-template-columns:1fr 1fr}
@@ -200,8 +207,11 @@ footer{padding:30px 0;color:var(--ink-soft);font-size:13px;text-align:center;bor
     <div class="sub" id="orderSummary"></div>
     <form id="orderForm" onsubmit="submitOrder(event)">
       <div class="field"><label>Full Name</label><input type="text" id="f_name" required></div>
+      <button type="button" class="loc-btn" onclick="useMyLocation()">📍 Use my precise location</button>
+      <div class="hint" id="locHint"></div>
+      <div class="field sugg"><label>Search your area</label><input type="text" id="f_search" placeholder="Type area name, e.g. Vashi" autocomplete="off"><div class="sugg-list" id="suggList"></div></div>
       <div class="field"><label>Full Address</label><input type="text" id="f_address" required></div>
-      <div class="field"><label>Pin Code</label><input type="text" inputmode="numeric" id="f_pincode" required></div>
+      <div class="field"><label>Pin Code</label><input type="text" inputmode="numeric" maxlength="6" id="f_pincode" required><div class="hint" id="pinHint"></div></div>
       <div class="field"><label>Contact Number</label><input type="tel" id="f_contact" required></div>
       <div class="field"><label>Landmark</label><input type="text" id="f_landmark"></div>
       <div class="field"><label>City</label><input type="text" id="f_city" required></div>
@@ -222,6 +232,68 @@ function openOrderForm(model, price){
 function closeOrderForm(){
   document.getElementById('orderOverlay').classList.remove('open');
 }
+function setHint(id,t){var el=document.getElementById(id);if(el)el.textContent=t||'';}
+function fillFromAddr(a){
+  var city=a.city||a.town||a.suburb||a.village||a.county||a.state_district||'';
+  if(a.postcode){document.getElementById('f_pincode').value=String(a.postcode).replace(/\s/g,'').slice(0,6);}
+  if(city)document.getElementById('f_city').value=city;
+  if(a.state)document.getElementById('f_state').value=a.state;
+}
+function useMyLocation(){
+  if(!navigator.geolocation){setHint('locHint','Location is not supported on this phone. Please type your address.');return;}
+  setHint('locHint','Getting your location...');
+  navigator.geolocation.getCurrentPosition(function(pos){
+    var url='https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&lat='+pos.coords.latitude+'&lon='+pos.coords.longitude;
+    fetch(url,{headers:{'Accept-Language':'en'}}).then(function(r){return r.json();}).then(function(d){
+      if(d&&d.address){
+        fillFromAddr(d.address);
+        document.getElementById('f_address').value=d.display_name||'';
+        setHint('locHint','Location filled. Please check and correct if needed.');
+      }else{setHint('locHint','Could not find your address. Please type it.');}
+    }).catch(function(){setHint('locHint','Could not get address. Please type it.');});
+  },function(){setHint('locHint','Location permission denied. Please type your address.');},{enableHighAccuracy:true,timeout:12000});
+}
+var pinEl=document.getElementById('f_pincode');
+pinEl.addEventListener('input',function(){
+  var v=pinEl.value.replace(/\D/g,'');pinEl.value=v;
+  if(v.length===6){
+    setHint('pinHint','Checking pin code...');
+    fetch('https://api.postalpincode.in/pincode/'+v).then(function(r){return r.json();}).then(function(d){
+      if(d&&d[0]&&d[0].Status==='Success'&&d[0].PostOffice&&d[0].PostOffice.length){
+        var po=d[0].PostOffice[0];
+        document.getElementById('f_city').value=po.District||po.Block||po.Name||'';
+        document.getElementById('f_state').value=po.State||'';
+        setHint('pinHint','City and state filled.');
+      }else{setHint('pinHint','Pin code not found. Please enter city and state.');}
+    }).catch(function(){setHint('pinHint','Could not check pin code. Please enter city and state.');});
+  }else{setHint('pinHint','');}
+});
+var searchEl=document.getElementById('f_search'),listEl=document.getElementById('suggList'),tmr=null;
+searchEl.addEventListener('input',function(){
+  clearTimeout(tmr);var q=searchEl.value.trim();
+  if(q.length<3){listEl.classList.remove('show');return;}
+  tmr=setTimeout(function(){
+    fetch('https://photon.komoot.io/api/?limit=5&lat=19.07&lon=73.0&q='+encodeURIComponent(q)).then(function(r){return r.json();}).then(function(d){
+      listEl.innerHTML='';
+      var items=(d.features||[]).filter(function(f){return !f.properties.countrycode||f.properties.countrycode==='IN';});
+      if(!items.length){listEl.classList.remove('show');return;}
+      items.forEach(function(f){
+        var p=f.properties,parts=[p.name,p.street,p.district,p.city,p.state,p.postcode].filter(Boolean);
+        var label=parts.filter(function(x,i){return parts.indexOf(x)===i;}).join(', ');
+        var div=document.createElement('div');div.textContent=label;
+        div.onclick=function(){
+          document.getElementById('f_address').value=label;
+          if(p.postcode)document.getElementById('f_pincode').value=String(p.postcode).slice(0,6);
+          if(p.city||p.district)document.getElementById('f_city').value=p.city||p.district;
+          if(p.state)document.getElementById('f_state').value=p.state;
+          searchEl.value=label;listEl.classList.remove('show');
+        };
+        listEl.appendChild(div);
+      });
+      listEl.classList.add('show');
+    }).catch(function(){listEl.classList.remove('show');});
+  },400);
+});
 function submitOrder(e){
   e.preventDefault();
   var name = document.getElementById('f_name').value;
