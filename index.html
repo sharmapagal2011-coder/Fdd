@@ -108,8 +108,8 @@ footer{padding:30px 0;color:var(--ink-soft);font-size:13px;text-align:center;bor
 .map-top{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);padding-top:calc(14px + env(safe-area-inset-top,0px))}
 .map-top b{font-family:'Playfair Display',serif;font-style:italic;font-weight:400;font-size:20px}
 .map-top button{background:none;border:none;color:var(--ink-soft);font-size:22px;cursor:pointer}
-.map-wrap{position:relative;flex:1;min-height:200px}
-#mapBox{position:absolute;inset:0}
+.map-wrap{position:relative;flex:1 1 0;min-height:280px;background:#1a1c21}
+#mapBox{position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;z-index:1}
 .center-pin{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);font-size:38px;z-index:500;pointer-events:none;line-height:1;filter:drop-shadow(0 3px 3px rgba(0,0,0,.5))}
 .map-bottom{padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);background:var(--bg)}
 .map-addr{font-size:13px;color:var(--ink);margin-bottom:10px;min-height:36px}
@@ -291,7 +291,14 @@ function openMap(){
   if(!map){
     var start=window.pinLat?[window.pinLat,window.pinLon]:[19.0771,72.9986];
     map=L.map('mapBox',{zoomControl:true}).setView(start,window.pinLat?17:14);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+    var errs=0,base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+    base.on('tileerror',function(){
+      errs++;
+      if(errs===3){
+        map.removeLayer(base);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:19,attribution:'&copy; OpenStreetMap contributors &copy; CARTO'}).addTo(map);
+      }
+    });
     map.on('moveend',function(){
       clearTimeout(mapTmr);
       document.getElementById('mapAddr').textContent='Finding address...';
@@ -299,14 +306,23 @@ function openMap(){
     });
   }
   setTimeout(function(){map.invalidateSize();if(!window.pinLat)mapLocate();else updateMapAddr();},200);
+  setTimeout(function(){map.invalidateSize();},700);
 }
 function closeMap(){document.getElementById('mapOverlay').classList.remove('open');}
 function mapLocate(){
-  if(!navigator.geolocation){document.getElementById('mapAddr').textContent='Location not supported. Move the map to your spot.';return;}
-  document.getElementById('mapAddr').textContent='Finding your location...';
-  navigator.geolocation.getCurrentPosition(function(pos){
-    map.setView([pos.coords.latitude,pos.coords.longitude],18);
-  },function(){document.getElementById('mapAddr').textContent='Location is off. Move the map to place the pin.';},{enableHighAccuracy:true,timeout:12000});
+  var box=document.getElementById('mapAddr');
+  if(!navigator.geolocation){box.textContent='Location is not supported here. Move the map to place the pin on your spot.';return;}
+  box.textContent='Finding your location...';
+  function ok(pos){map.setView([pos.coords.latitude,pos.coords.longitude],18);}
+  function fail(err){
+    if(err&&err.code===1){box.textContent='Location is blocked for this site. Tap the lock icon next to the web address, allow Location, then tap My location. Or just move the map to your spot.';}
+    else if(err&&err.code===2){box.textContent='Your phone location is off. Swipe down from the top of your screen, turn on Location (GPS), then tap My location. Or move the map to your spot.';}
+    else{box.textContent='Could not get your location. Turn on Location in your phone and tap My location, or move the map to your spot.';}
+  }
+  navigator.geolocation.getCurrentPosition(ok,function(err){
+    if(err&&err.code===1){fail(err);return;}
+    navigator.geolocation.getCurrentPosition(ok,fail,{enableHighAccuracy:false,timeout:15000,maximumAge:60000});
+  },{enableHighAccuracy:true,timeout:10000});
 }
 function updateMapAddr(){
   var ctr=map.getCenter();
