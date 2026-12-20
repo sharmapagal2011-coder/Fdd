@@ -322,7 +322,15 @@ function mapLocate(){
   box.textContent='Finding your location...';
   function ok(pos){map.setView([pos.coords.latitude,pos.coords.longitude],18);}
   function fail(err){
-    if(err&&err.code===1){box.textContent='Location is blocked for this site. Tap the lock icon next to the web address, allow Location, then tap My location. Or just move the map to your spot.';}
+    if(err&&err.code===1){
+      box.textContent='Location was declined earlier, and your browser will not ask again. Tap the lock icon next to the web address, open Permissions, set Location to Allow, then come back. Or just move the map to your spot.';
+      if(navigator.permissions&&navigator.permissions.query&&!window.permWatch){
+        navigator.permissions.query({name:'geolocation'}).then(function(ps){
+          window.permWatch=true;
+          ps.onchange=function(){if(ps.state==='granted'){mapLocate();}};
+        }).catch(function(){});
+      }
+    }
     else if(err&&err.code===2){box.textContent='Your phone location is off. Swipe down from the top of your screen, turn on Location (GPS), then tap My location. Or move the map to your spot.';}
     else{box.textContent='Could not get your location. Turn on Location in your phone and tap My location, or move the map to your spot.';}
   }
