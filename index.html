@@ -113,6 +113,11 @@ footer{padding:30px 0;color:var(--ink-soft);font-size:13px;text-align:center;bor
 .center-pin{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);font-size:38px;z-index:500;pointer-events:none;line-height:1;filter:drop-shadow(0 3px 3px rgba(0,0,0,.5))}
 .map-bottom{padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);background:var(--bg)}
 .map-addr{font-size:13px;color:var(--ink);margin-bottom:10px;min-height:36px}
+.map-near{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.map-near:empty{display:none}
+.chip{background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:12px;cursor:pointer;font-family:inherit}
+.chip.on{border-color:var(--accent);color:var(--accent)}
+.map-name{font-weight:700;font-size:14px;margin-bottom:2px}
 .map-actions{display:flex;gap:10px}
 .map-actions button{flex:1;padding:13px;border-radius:12px;font-weight:700;font-size:14px;font-family:inherit;cursor:pointer}
 .map-actions .ghost{background:var(--card);border:1px solid var(--line);color:var(--ink)}
@@ -220,7 +225,9 @@ footer{padding:30px 0;color:var(--ink-soft);font-size:13px;text-align:center;bor
   <div class="map-top"><b>Drop pin on your exact location</b><button type="button" onclick="closeMap()">✕</button></div>
   <div class="map-wrap"><div id="mapBox"></div><div class="center-pin">📍</div></div>
   <div class="map-bottom">
+    <div class="map-name" id="mapName"></div>
     <div class="map-addr" id="mapAddr">Move the map to place the pin on your exact location.</div>
+    <div class="map-near" id="mapNear"></div>
     <div class="map-actions">
       <button type="button" class="ghost" onclick="mapLocate()">My location</button>
       <button type="button" class="go" onclick="confirmMap()">Confirm location</button>
@@ -290,7 +297,7 @@ function openMap(){
   document.getElementById('mapOverlay').classList.add('open');
   if(!map){
     var start=window.pinLat?[window.pinLat,window.pinLon]:[19.0771,72.9986];
-    map=L.map('mapBox',{zoomControl:true}).setView(start,window.pinLat?17:14);
+    map=L.map('mapBox',{zoomControl:true}).setView(start,window.pinLat?18:16);
     var errs=0,base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
     base.on('tileerror',function(){
       errs++;
@@ -326,13 +333,32 @@ function mapLocate(){
 }
 function updateMapAddr(){
   var ctr=map.getCenter();
+  document.getElementById('mapName').textContent='';
+  document.getElementById('mapNear').innerHTML='';
   reverseGeocode(ctr.lat,ctr.lng).then(function(d){
     mapData={lat:ctr.lat,lon:ctr.lng,d:d};
+    document.getElementById('mapName').textContent=(d&&d.name)?d.name:'';
     document.getElementById('mapAddr').textContent=(d&&d.display_name)?d.display_name:'Address not found. You can still confirm and type it.';
   }).catch(function(){
     mapData={lat:ctr.lat,lon:ctr.lng,d:null};
     document.getElementById('mapAddr').textContent='Could not get address. You can still confirm and type it.';
   });
+  fetch('https://photon.komoot.io/reverse?limit=8&radius=0.4&lat='+ctr.lat+'&lon='+ctr.lng).then(function(r){return r.json();}).then(function(d){
+    var box=document.getElementById('mapNear');box.innerHTML='';
+    var seen={},n=0;
+    (d.features||[]).forEach(function(f){
+      var nm=f.properties&&f.properties.name;
+      if(!nm||seen[nm]||n>=4)return;
+      seen[nm]=1;n++;
+      var b=document.createElement('button');b.type='button';b.className='chip';b.textContent='Near '+nm;
+      b.onclick=function(){
+        document.getElementById('f_landmark').value=nm;
+        Array.prototype.forEach.call(box.children,function(x){x.classList.remove('on');});
+        b.classList.add('on');
+      };
+      box.appendChild(b);
+    });
+  }).catch(function(){});
 }
 function confirmMap(){
   if(!mapData){var ctr=map.getCenter();mapData={lat:ctr.lat,lon:ctr.lng,d:null};}
